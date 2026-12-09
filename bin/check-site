@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Check generated Pages routes and internal links without extra dependencies."""
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+import sys
+
+
+class Page(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.ids = set()
+        self.references = []
+        self.h1_count = 0
+        self.feed(path.read_text())
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if 'id' in attrs:
+            assert attrs['id'] not in self.ids, f"Duplicate id: {attrs['id']}"
+            self.ids.add(attrs['id'])
+        self.h1_count += tag == 'h1'
+        if tag == 'iframe':
+            assert attrs.get('title'), 'An iframe needs a title'
+        for key in ['href', 'src']:
+            if key in attrs:
+                self.references.append(attrs[key])
+
+
+def check(directory, baseurl):
+    expected = {
+        'index.html', 'practice/index.html', 'practice/kogasaki/index.html',
+        'practice/koganekita/index.html', 'contact/index.html',
+    }
+    actual = {str(p.relative_to(directory)) for p in directory.rglob('*.html')}
+    assert actual == expected, f'Unexpected published routes: {actual ^ expected}'
+    for name in ['docs', 'bin', 'AGENTS.md', 'AGENTS.html', 'Gemfile', 'Gemfile.lock', 'README.md']:
+        assert not (directory / name).exists(), f'Development file published: {name}'
+    pages = {directory / name: Page(directory / name) for name in expected}
+    for path, page in pages.items():
+        assert page.h1_count == 1, f'{path}: expected one h1'
+        for reference in page.references:
+            url = urlsplit(reference)
+            if url.scheme or url.netloc:
+                continue
+            if not url.path:
+                target = path
+            elif url.path.startswith('/'):
+                assert url.path == baseurl or url.path.startswith(baseurl + '/'), reference
+                target = directory / unquote(url.path[len(baseurl):]).lstrip('/')
+            else:
+                target = path.parent / unquote(url.path)
+            if target.is_dir():
+                target /= 'index.html'
+            target = target.resolve()
+            assert target.is_relative_to(directory), f'Link outside publication: {reference}'
+            assert target.is_file(), f'{path}: missing target for {reference}'
+            if url.fragment and target.suffix == '.html':
+                assert unquote(url.fragment) in pages[target].ids, f'{path}: missing anchor {reference}'
+    assert {'calendar', 'practice', 'contact'} <= pages[directory / 'index.html'].ids
+    print('Published routes, assets, internal links, anchors and development exclusions: OK')
+
+
+if __name__ == '__main__':
+    check(Path(sys.argv[1] if len(sys.argv) > 1 else '_site').resolve(), '/docs')
