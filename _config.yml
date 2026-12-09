@@ -4,11 +4,6 @@ locale: ja-JP
 url: https://keyakisepak.github.io
 baseurl: /docs
 repository: keyakisepak/docs
-remote_theme: mmistakes/minimal-mistakes@4.28.1
-minimal_mistakes_skin: aqua
-plugins:
-  - jekyll-remote-theme
-  - jekyll-include-cache
 exclude:
   - README.md
   - AGENTS.md
@@ -17,5 +12,3 @@ exclude:
   - Gemfile.lock
   - bin
   - vendor
-atom_feed:
-  hide: true
